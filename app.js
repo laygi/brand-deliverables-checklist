@@ -251,9 +251,83 @@ function reportRows({ project, counts, categories }) {
   return rows;
 }
 
-function renderPrint() {
-  byId('print-report').replaceChildren(...reportRows(result()).map(([tag, line]) => element(tag, line)));
+function buildConfirmationReport() {
+  const { project, counts, categories } = result();
+  const report = element('article', '', 'confirmation-report');
+  const header = element('header', '', 'report-heading');
+  header.append(element('p', byId('print-report').getAttribute('aria-label'), 'report-eyebrow'));
+  header.append(element('h1', project.name || byId('project-title').textContent));
+  report.append(header);
+  const info = element('dl', '', 'report-info');
+  for (const key of ['client', 'contact', 'date']) {
+    const pair = element('div');
+    pair.append(element('dt', copy.fields[key]), element('dd', project[key] || copy.notProvided));
+    info.append(pair);
+  }
+  report.append(info);
+  const totals = element('div', '', 'report-totals');
+  for (const key of statusKeys) {
+    const count = counts[key || 'unanswered'];
+    if (count) totals.append(element('span', copy.statuses[key] + ' ' + count));
+  }
+  report.append(totals);
+  const table = element('table', '', 'report-table');
+  const caption = element('caption', byId('checklist-title').textContent, 'sr-only');
+  const head = element('thead');
+  const headingRow = element('tr');
+  for (const label of [copy.reportCategory, copy.reportStatus, copy.reportItems]) {
+    const th = element('th', label);
+    th.scope = 'col';
+    headingRow.append(th);
+  }
+  head.append(headingRow);
+  const body = element('tbody');
+  for (const entry of categories) {
+    const row = element('tr');
+    const name = element('th', entry.name);
+    name.scope = 'row';
+    const status = element('td');
+    const badge = element('span', entry.statusLabel, 'report-status');
+    badge.dataset.status = entry.status;
+    status.append(badge);
+    const content = element('td');
+    if (entry.status === 'exclude') {
+      content.append(element('p', copy.reportExcluded, 'report-muted'));
+    } else if (entry.selectedItems.length) {
+      const list = element('ul');
+      list.append(...entry.selectedItems.map((item) => element('li', item.name)));
+      content.append(list);
+    } else {
+      content.append(element('p', copy.reportUnspecified, 'report-muted'));
+    }
+    if (entry.note) content.append(element('p', copy.notes + ' · ' + entry.note, 'report-note'));
+    row.append(name, status, content);
+    body.append(row);
+  }
+  table.append(caption, head, body);
+  report.append(table);
+  if (project.note) {
+    const note = element('section', '', 'report-project-note');
+    note.append(element('h2', copy.fields.note), element('p', project.note));
+    report.append(note);
+  }
+  report.append(element('p', copy.timestamp + ' · ' + timestampFormat.format(new Date()), 'report-timestamp'));
+  return report;
 }
+
+function renderPrint() {
+  byId('print-report').replaceChildren(buildConfirmationReport());
+}
+
+byId('preview-report').addEventListener('click', () => {
+  byId('report-content').replaceChildren(buildConfirmationReport());
+  byId('report-preview').showModal();
+});
+byId('report-close').addEventListener('click', () => byId('report-preview').close());
+byId('report-print').addEventListener('click', () => {
+  renderPrint();
+  window.print();
+});
 
 function filename(extension) {
   const prefix = state.project.name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '-').slice(0, 60);

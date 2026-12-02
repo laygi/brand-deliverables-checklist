@@ -93,8 +93,7 @@ textarea { resize: vertical; }
 .item:has(input:checked) { border-color: #707070; background: #ededed; }
 .item input { flex: none; width: 19px; height: 19px; margin: 2px 0 0; accent-color: var(--charcoal); }
 .item small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
-.summary { position: sticky; top: calc(var(--nav-height) + 16px); padding: 22px; }
-.summary.expanded-summary { position: static; }
+.summary { position: sticky; top: calc(var(--nav-height) + 16px); max-height: calc(100dvh - var(--nav-height) - 32px); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding: 22px; }
 .progress-label { display: flex; justify-content: space-between; margin-top: 19px; color: var(--muted); font-size: 13px; }
 .progress-label strong { color: var(--charcoal); font: 700 12px/1.6 var(--mono); }
 progress { display: block; width: 100%; height: 7px; margin: 7px 0 13px; overflow: hidden; appearance: none; border: 0; border-radius: 99px; background: #e6e6e6; color: #333; }
@@ -137,7 +136,7 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 }
 @media (max-width: 710px) {
   .workspace { grid-template-columns: 1fr; }
-  .summary { position: static; }
+  .summary { position: static; max-height: none; overflow-y: visible; scrollbar-gutter: auto; }
   .category-top { grid-template-columns: minmax(0, 1fr) auto; }
   .hero { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, .64fr); padding: 26px; }
   .hero h1 { font-size: clamp(39px, 8vw, 58px); }

@@ -206,7 +206,6 @@ function renderSummary() {
   }).filter(Boolean);
   const summary = byId('summary-groups');
   summary.replaceChildren(...(groups.length ? groups : [element('p', copy.empty, 'empty-state')]));
-  byId('summary').classList.toggle('expanded-summary', groups.length > 0);
 }
 
 function update(event) {

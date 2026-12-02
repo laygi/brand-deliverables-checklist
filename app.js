@@ -1,4 +1,5 @@
-const storageKey = 'brand-handoff-checklist:v1';
+const storageKey = 'brand-file-submission:v2';
+const legacyStorageKey = 'brand-handoff-checklist:v1';
 const languageKey = 'brand-handoff-checklist:language';
 const defaultLanguage = 'zh-Hant-TW';
 const statusKeys = Object.keys(checklistCopy[defaultLanguage].statuses);
@@ -68,11 +69,13 @@ function restore(saved) {
     const previous = saved?.categories?.[id];
     return [id, {
       status: statusKeys.includes(previous?.status) ? previous.status : '',
-      items: items.filter(([key]) => previous?.items?.includes?.(key)).map(([key]) => key),
+      items: items.filter(([key]) => Array.isArray(previous?.items) && previous.items.includes(key)).map(([key]) => key),
       note: asText(previous?.note),
+      link: asText(previous?.link),
+      files: asText(previous?.files),
     }];
   }));
-  return { project, categories };
+  return { project, categories, recipient: asText(saved?.recipient) };
 }
 
 function storageStatus(ok) {
@@ -83,7 +86,13 @@ function storageStatus(ok) {
 
 function load() {
   try {
-    return restore(JSON.parse(localStorage.getItem(storageKey)));
+    const current = localStorage.getItem(storageKey);
+    if (current) return restore(JSON.parse(current));
+    const legacy = JSON.parse(localStorage.getItem(legacyStorageKey));
+    const migrated = restore(legacy);
+    // The old date and statuses described scope confirmation, not a submission.
+    migrated.project.date = '';
+    return migrated;
   } catch {
     storageStatus(false);
     return restore();
@@ -137,13 +146,15 @@ function renderEditor(closed = new Set()) {
           <div class="item-list">
             ${items.map(([key, title, description]) => `<label class="item"><input type="checkbox" value="${key}" aria-labelledby="item-${id}-${key}" aria-describedby="desc-${id}-${key}"><span><span id="item-${id}-${key}">${title}</span><small id="desc-${id}-${key}">${description}</small></span></label>`).join('')}
           </div>
-          <label>${copy.categoryNote(name)}<textarea rows="2" maxlength="3000" placeholder="${copy.categoryExample}"></textarea></label>
+          <label>${copy.cloudLink}<input data-category-field="link" type="url" maxlength="2000" placeholder="https://"></label>
+          <label>${copy.fileNames}<textarea data-category-field="files" rows="2" maxlength="2000" placeholder="${copy.fileExample}"></textarea></label>
+          <label>${copy.categoryNote(name)}<textarea data-category-field="note" rows="2" maxlength="3000" placeholder="${copy.categoryExample}"></textarea></label>
         </div>
       </details>`;
     const entry = state.categories[id];
     for (const radio of card.querySelectorAll('input[type=radio]')) radio.checked = radio.value === entry.status;
     for (const checkbox of card.querySelectorAll('input[type=checkbox]')) checkbox.checked = entry.items.includes(checkbox.value);
-    card.querySelector('textarea').value = entry.note;
+    for (const field of card.querySelectorAll('[data-category-field]')) field.value = entry[field.dataset.categoryField];
     setDetailLabel(card, entry.items.length);
     return card;
   });
@@ -158,6 +169,8 @@ function result() {
       statusLabel: copy.statuses[entry.status],
       selectedItems: items.filter(([key]) => entry.items.includes(key)).map(([id, name]) => ({ id, name })),
       note: entry.note.trim(),
+      link: entry.link.trim(),
+      fileNames: entry.files.split(/\r?\n/).map((name) => name.trim()).filter(Boolean),
     };
   });
   const counts = Object.fromEntries(statusKeys.map((key) => {
@@ -165,7 +178,8 @@ function result() {
     return [status, categories.filter((category) => category.status === status).length];
   }));
   const project = Object.fromEntries(fieldKeys.map((key) => [key, state.project[key].trim()]));
-  return { project, counts, categories };
+  const providedItemCount = categories.filter((entry) => entry.status === 'provided').reduce((total, entry) => total + entry.selectedItems.length, 0);
+  return { project, counts, categories, providedItemCount, receiptNotice: copy.receiptNotice, receiptType: 'submitter-record', receiptConfirmed: false };
 }
 
 function renderSummary() {
@@ -185,20 +199,22 @@ function renderSummary() {
   caption.hidden = !caption.textContent;
   const groups = statusKeys.map((key) => {
     const matches = categories.filter((entry) => entry.status === (key || 'unanswered'));
-    const visible = key ? matches : matches.filter((entry) => entry.selectedItems.length || entry.note);
+    const visible = key ? matches : matches.filter((entry) => entry.selectedItems.length || entry.note || entry.link || entry.fileNames.length);
     if (!visible.length) return null;
     const group = element('section', '', 'summary-group');
     group.append(element('h3', copy.statuses[key]));
     for (const entry of visible) {
       const line = element('div', '', 'summary-entry');
       line.append(element('strong', entry.name));
-      if (entry.selectedItems.length && key !== 'exclude') {
+      if (entry.selectedItems.length && key !== 'excluded') {
         const list = element('ul');
         list.append(...entry.selectedItems.map(({ name }) => element('li', name)));
         line.append(list);
-      } else if (key === 'need') {
+      } else if (key === 'provided') {
         line.append(element('small', copy.noItems));
       }
+      if (entry.link) line.append(element('small', entry.link));
+      if (entry.fileNames.length) line.append(element('small', entry.fileNames.join(' · ')));
       if (entry.note) line.append(element('small', entry.note));
       group.append(line);
     }
@@ -221,7 +237,8 @@ function update(event) {
       entry.items = Array.from(card.querySelectorAll('input[type=checkbox]:checked'), (checked) => checked.value);
       setDetailLabel(card, entry.items.length);
     }
-    if (input.tagName === 'TEXTAREA') entry.note = input.value;
+    if (input.dataset.categoryField) entry[input.dataset.categoryField] = input.value;
+    if (input.type === 'url') input.setCustomValidity('');
   }
   save();
   renderSummary();
@@ -242,16 +259,19 @@ function reportRows({ project, counts, categories }) {
   for (const entry of categories) {
     rows.push(['h3', `${entry.name} | ${entry.statusLabel}`]);
     for (const item of entry.selectedItems) {
-      rows.push(['p', `• ${item.name}${entry.status === 'exclude' ? copy.excludedItem : ''}`]);
+      rows.push(['p', `• ${item.name}${entry.status === 'excluded' ? copy.excludedItem : ''}`]);
     }
-    if (!entry.selectedItems.length && entry.status === 'need') rows.push(['p', copy.noItems]);
+    if (!entry.selectedItems.length && entry.status === 'provided') rows.push(['p', copy.noItems]);
+    if (entry.link) rows.push(['p', `${copy.cloudLink} | ${entry.link}`]);
+    for (const name of entry.fileNames) rows.push(['p', `${copy.fileNames} | ${name}`]);
     if (entry.note) rows.push(['p', `${copy.notes} | ${entry.note}`]);
   }
+  rows.push(['p', copy.receiptNotice]);
   return rows;
 }
 
 function buildConfirmationReport() {
-  const { project, counts, categories } = result();
+  const { project, counts, categories, providedItemCount } = result();
   const report = element('article', '', 'confirmation-report');
   const header = element('header', '', 'report-heading');
   header.append(element('p', byId('print-report').getAttribute('aria-label'), 'report-eyebrow'));
@@ -269,7 +289,9 @@ function buildConfirmationReport() {
     const count = counts[key || 'unanswered'];
     if (count) totals.append(element('span', copy.statuses[key] + ' ' + count));
   }
+  totals.append(element('span', copy.receiptItems + ' ' + providedItemCount));
   report.append(totals);
+  report.append(element('p', copy.receiptNotice, 'report-notice'));
   const table = element('table', '', 'report-table');
   const caption = element('caption', byId('checklist-title').textContent, 'sr-only');
   const head = element('thead');
@@ -290,7 +312,7 @@ function buildConfirmationReport() {
     badge.dataset.status = entry.status;
     status.append(badge);
     const content = element('td');
-    if (entry.status === 'exclude') {
+    if (entry.status === 'excluded') {
       content.append(element('p', copy.reportExcluded, 'report-muted'));
     } else if (entry.selectedItems.length) {
       const list = element('ul');
@@ -299,6 +321,19 @@ function buildConfirmationReport() {
     } else {
       content.append(element('p', copy.reportUnspecified, 'report-muted'));
     }
+    if (entry.link) {
+      const line = element('p', '', 'report-link');
+      line.append(copy.cloudLink + ' · ');
+      if (validLink(entry.link)) {
+        const link = element('a', entry.link);
+        link.href = entry.link;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        line.append(link);
+      } else line.append(entry.link);
+      content.append(line);
+    }
+    if (entry.fileNames.length) content.append(element('p', copy.fileNames + ' · ' + entry.fileNames.join('、'), 'report-note'));
     if (entry.note) content.append(element('p', copy.notes + ' · ' + entry.note, 'report-note'));
     row.append(name, status, content);
     body.append(row);
@@ -318,9 +353,18 @@ function renderPrint() {
   byId('print-report').replaceChildren(buildConfirmationReport());
 }
 
-byId('preview-report').addEventListener('click', () => {
+function showReport() {
+  if (!validateLinks()) return;
   byId('report-content').replaceChildren(buildConfirmationReport());
+  byId('recipient').value = state.recipient;
+  byId('email-body').value = emailMessage();
+  byId('email-feedback').hidden = true;
   byId('report-preview').showModal();
+}
+byId('preview-report').addEventListener('click', showReport);
+byId('prepare-email').addEventListener('click', () => {
+  showReport();
+  if (byId('report-preview').open) byId('recipient').focus();
 });
 byId('report-close').addEventListener('click', () => byId('report-preview').close());
 byId('report-print').addEventListener('click', () => {
@@ -345,9 +389,10 @@ function download(blob, name) {
 }
 
 function exportJson() {
+  if (!validateLinks()) return;
   const exportedAt = new Date();
   const data = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     language,
     exportedAt: exportedAt.toISOString(),
     exportedAtLocal: timestampFormat.format(exportedAt),
@@ -373,6 +418,7 @@ function wrapText(context, text, maxWidth) {
 }
 
 function exportJpg() {
+  if (!validateLinks()) return;
   const feedback = byId('export-feedback');
   feedback.hidden = true;
   const fail = (message) => {
@@ -429,6 +475,7 @@ byId('export').addEventListener('click', exportJson);
 byId('export-jpg').addEventListener('click', exportJpg);
 window.addEventListener('beforeprint', renderPrint);
 byId('print').addEventListener('click', () => {
+  if (!validateLinks()) return;
   renderPrint();
   window.print();
 });
@@ -441,6 +488,7 @@ byId('reset').addEventListener('click', () => {
     storageStatus(false);
   }
   state = restore();
+  save();
   renderEditor();
   renderSummary();
 });
@@ -475,7 +523,7 @@ function renderGuide() {
       sample.append(field);
     }
   } else if (slide.id === 'check') {
-    const status = element('div', copy.statuses.need, 'guide-sample-status');
+    const status = element('div', copy.statuses.provided, 'guide-sample-status');
     sample.append(status);
     displayCatalog[0].items.slice(0, 2).forEach(([, title], index) => {
       const row = element('div', '', 'guide-sample-row');
@@ -538,3 +586,75 @@ try {
 }
 renderLanguage(preferredLanguage());
 if (!guideSeen) openGuide();
+
+function validLink(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function validateLinks() {
+  for (const input of document.querySelectorAll('[data-category-field="link"]')) {
+    const valid = !input.value.trim() || validLink(input.value.trim());
+    input.setCustomValidity(valid ? '' : copy.invalidLink);
+    if (!valid) {
+      input.closest('details').open = true;
+      input.reportValidity();
+      return false;
+    }
+  }
+  return true;
+}
+
+function emailMessage() {
+  return [copy.mailIntro, '', ...reportRows(result()).map(([, line]) => line), '', copy.mailAttachments, '', copy.mailClosing].join('\n');
+}
+
+function emailFeedback(message) {
+  byId('email-feedback').textContent = message;
+  byId('email-feedback').hidden = false;
+}
+
+byId('recipient').addEventListener('input', (event) => {
+  state.recipient = event.target.value.trim();
+  save();
+});
+byId('copy-email').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(byId('email-body').value);
+    emailFeedback(copy.copied);
+  } catch {
+    byId('email-body').focus();
+    byId('email-body').select();
+    emailFeedback(copy.copyFallback);
+  }
+});
+byId('open-email').addEventListener('click', () => {
+  const recipient = byId('recipient');
+  recipient.required = true;
+  if (!recipient.reportValidity()) return;
+  const { project } = result();
+  if (!project.name || !project.contact || !project.date) {
+    emailFeedback(copy.invalidDate);
+    return;
+  }
+  const subject = copy.mailSubject + ' - ' + project.name + ' - ' + project.date;
+  const fullBody = byId('email-body').value;
+  const shortBody = [copy.mailIntro, project.name, project.date, '', copy.mailAttachments, '', copy.mailClosing].join('\n');
+  let body = fullBody;
+  let mailto = 'mailto:' + encodeURIComponent(recipient.value.trim()) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  const long = mailto.length > 1800;
+  if (long) {
+    body = shortBody;
+    mailto = 'mailto:' + encodeURIComponent(recipient.value.trim()) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  }
+  const link = element('a');
+  link.href = mailto;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  emailFeedback(long ? copy.mailLong : copy.mailOpened);
+});

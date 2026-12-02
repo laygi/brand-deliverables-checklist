@@ -102,8 +102,8 @@ progress::-webkit-progress-value { background: #333; }
 progress::-moz-progress-bar { background: #333; }
 .counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .counter { min-width: 0; padding: 8px 2px; border: 1px solid var(--line); border-radius: 9px; background: #ededed; text-align: center; color: #222; font-size: 11px; }
-.counter[data-state="exclude"] { background: #f4f4f4; color: #333; }
-.counter[data-state="discuss"] { background: var(--white); border-style: dashed; }
+.counter[data-state="excluded"] { background: #f4f4f4; color: #333; }
+.counter[data-state="pending"] { background: var(--white); border-style: dashed; }
 .counter strong { display: block; margin-bottom: 1px; font: 700 19px/1.2 var(--mono); }
 .summary-project { margin: 14px 0 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; white-space: pre-wrap; }
 .summary-groups { margin: 15px 0; }
@@ -235,8 +235,8 @@ html:has(.report-preview[open]) { overflow: hidden; }
 .report-table li + li { margin-top: 3px; }
 .report-table p { margin: 0; white-space: pre-wrap; }
 .report-status { display: inline-block; border: 1px solid #bcbcbc; border-radius: 5px; padding: 2px 6px; font-size: 12px; }
-.report-status[data-status="need"] { background: #191919; color: white; border-color: #191919; }
-.report-status[data-status="discuss"], .report-status[data-status="unanswered"] { border-style: dashed; }
+.report-status[data-status="provided"] { background: #191919; color: white; border-color: #191919; }
+.report-status[data-status="pending"], .report-status[data-status="unanswered"] { border-style: dashed; }
 .report-muted { color: var(--muted); }
 .report-table .report-note { margin-top: 7px; font-size: 12px; color: var(--muted); }
 .report-project-note { padding: 14px; margin-top: 18px; border: 1px solid #ddd; border-radius: 7px; }
@@ -269,3 +269,12 @@ html:has(.report-preview[open]) { overflow: hidden; }
  #print-report .report-project-note { break-inside: avoid; }
  #print-report .report-status { background: transparent; color: black; }
 }
+
+.detail-body > label { display: block; margin-top: 12px; }
+.report-notice { margin: 0 0 18px; padding: 10px 12px; border-left: 2px solid var(--ink); background: #f4f4f4; font-size: 13px; }
+.report-link { margin-top: 8px !important; font-size: 12px; overflow-wrap: anywhere; }
+.email-panel { margin: 20px 32px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.email-panel > label { display: block; margin-top: 10px; }
+.email-panel > label:first-child { margin-top: 0; }
+.email-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+@media (max-width: 600px) { .email-panel { margin: 12px 12px 0; padding: 12px; } }
